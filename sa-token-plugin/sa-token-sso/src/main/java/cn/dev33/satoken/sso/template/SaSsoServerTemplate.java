@@ -427,7 +427,7 @@ public class SaSsoServerTemplate extends SaSsoTemplate {
             //  为什么不允许出现 @ 字符呢，因为这有可能导致 redirect 参数绕过 AllowUrl 列表的校验
             //
             //  举个例子 配置文件：
-            //       sa-token.sso-server.allow-url=http://sa-sso-client1.com*
+            //       sa-token.sso-server.allow-url=http://sa-sso-client1.com/*
             //
             //  开发者原意是为了允许 sa-sso-client1.com 下的所有地址都可以下放ticket
             //
@@ -473,8 +473,11 @@ public class SaSsoServerTemplate extends SaSsoTemplate {
     public static void checkAllowUrlListStaticMethod(List<String> allowUrlList){
         for (String url : allowUrlList) {
             int index = url.indexOf("*");
+            if (index == -1) {
+                continue;
+            }
             // 如果配置了 * 字符，则必须出现在最后一位，否则属于无效配置项
-            if(index != -1 && index != url.length() - 1) {
+            if(index != url.length() - 1) {
                 //  为什么不允许 * 字符出现在中间位置呢，因为这有可能导致 redirect 参数绕过 allow-url 列表的校验
                 //
                 //  举个例子 配置文件：
@@ -497,6 +500,27 @@ public class SaSsoServerTemplate extends SaSsoTemplate {
                 //
                 //  但是为了安全起见，这么做还是有必要的
                 throw new SaSsoException("无效的 allow-url 配置（*通配符只允许出现在最后一位）：" + url).setCode(SaSsoErrorCode.CODE_30015);
+            }
+            // 末尾 * 必须紧跟在 '/' 之后（路径锚点），否则会导致主机后缀绕过：
+            //
+            //  举个例子 配置文件：
+            //      sa-token.sso-server.allow-url=http://sa-sso-client1.com*
+            //
+            //  开发者原意是为了允许 sa-sso-client1.com 下的所有地址都可以下放 ticket，
+            //  但攻击者注册了 sa-sso-client1.com.attacker.com 域名，构造 URL：
+            //
+            //       http://sa-sso-server.com:9000/sso/auth?redirect=http://sa-sso-client1.com.attacker.com/sso/login
+            //
+            //  vagueMatch 仅匹配前缀，因此该 URL 会通过 allow-url 校验，
+            //  ticket 被下发至攻击者控制的主机：
+            //       http://sa-sso-client1.com.attacker.com/sso/login?ticket=...
+            //
+            //  造成了 ticket 参数劫持。
+            //  正确的写法是 http://sa-sso-client1.com/* （末尾 * 紧跟 /）。
+            if (index == 0 || url.charAt(index - 1) != '/') {
+                throw new SaSsoException(
+                        "无效的 allow-url 配置（*通配符必须紧跟在 '/' 之后，例如 http://example.com/* 而不是 http://example.com*）：" + url
+                ).setCode(SaSsoErrorCode.CODE_30015);
             }
         }
     }
